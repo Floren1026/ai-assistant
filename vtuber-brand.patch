@@ -1,0 +1,13 @@
+diff --git a/index.html b/index.html
+index 61cd6a5..49e400c 100644
+--- a/index.html
++++ b/index.html
+@@ -2,7 +2,7 @@
+ <html>
+   <head>
+     <meta charset="UTF-8" />
+-    <title>Open-LLM-Vtuber</title>
++    <title>Just A Rather Very Intelligent System</title>
+     <script type="module" crossorigin src="./assets/main-nu7uwxNJ.js"></script>
+     <link rel="stylesheet" crossorigin href="./assets/main-QEkl09-0.css">
+   </head>

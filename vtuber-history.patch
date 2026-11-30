@@ -1,0 +1,34 @@
+diff --git a/src/open_llm_vtuber/websocket_handler.py b/src/open_llm_vtuber/websocket_handler.py
+index 41368a6..ccb6a89 100644
+--- a/src/open_llm_vtuber/websocket_handler.py
++++ b/src/open_llm_vtuber/websocket_handler.py
+@@ -410,6 +410,7 @@ class WebSocketHandler:
+             return
+ 
+         context = self.client_contexts[client_uid]
++        websocket.state.initial_history_handled = True
+         # Update history_uid in service context
+         context.history_uid = history_uid
+         context.agent_engine.set_memory_from_history(
+@@ -434,6 +435,21 @@ class WebSocketHandler:
+     ) -> None:
+         """Handle creation of new chat history"""
+         context = self.client_contexts[client_uid]
++        # The desktop and web clients request a new history on connection.
++        # Restore once; later requests from the New Chat button still create one.
++        if not getattr(websocket.state, "initial_history_handled", False):
++            websocket.state.initial_history_handled = True
++            histories = get_history_list(context.character_config.conf_uid)
++            if histories:
++                history_uid = histories[0]["uid"]
++                await websocket.send_text(
++                    json.dumps({"type": "new-history-created", "history_uid": history_uid})
++                )
++                await self._handle_fetch_history(
++                    websocket, client_uid, {"history_uid": history_uid}
++                )
++                return
++
+         history_uid = create_new_history(context.character_config.conf_uid)
+         if history_uid:
+             context.history_uid = history_uid
