@@ -42,7 +42,7 @@ async function refresh() {
         label.textContent = task.title;
         if (task.due) {
           const detail = document.createElement('small');
-          detail.textContent = task.due + (task.daily ? ' · 每天' : '') + (task.announced ? ' · 已提醒，仍待完成' : '');
+          detail.textContent = task.due + (task.daily ? ' · 每天' : '') + (task.announced ? ' · 已播报' : '');
           label.append(detail);
         }
         const button = document.createElement('button');
