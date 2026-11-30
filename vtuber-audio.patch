@@ -1,0 +1,17 @@
+diff --git a/src/open_llm_vtuber/utils/stream_audio.py b/src/open_llm_vtuber/utils/stream_audio.py
+index c8ae52b..f6fd23c 100644
+--- a/src/open_llm_vtuber/utils/stream_audio.py
++++ b/src/open_llm_vtuber/utils/stream_audio.py
+@@ -60,7 +60,11 @@ def prepare_audio_payload(
+         }
+ 
+     try:
+-        audio = AudioSegment.from_file(audio_path)
++        # Edge TTS outputs MP3. Its known decoder lets pydub skip ffprobe.
++        if audio_path.lower().endswith('.mp3'):
++            audio = AudioSegment.from_file(audio_path, format='mp3', codec='mp3')
++        else:
++            audio = AudioSegment.from_file(audio_path)
+         audio_bytes = audio.export(format="wav").read()
+     except Exception as e:
+         raise ValueError(

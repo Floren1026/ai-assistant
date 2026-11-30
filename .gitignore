@@ -1,0 +1,10 @@
+__pycache__/
+*.sqlite3
+.env
+ai_config.json
+
+/vtuber/
+/vtuber-zh.zip
+/.vtuber-tools/
+/vtuber-desktop/
+/open-llm-vtuber-1.2.1-setup.exe
