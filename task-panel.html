@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>JARVIS 待办事项</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:24px;color:#1b3650;background:#f3f7fb;font:14px system-ui,sans-serif}h1{font-size:23px;margin:0 0 16px}form{display:flex;gap:8px}input{flex:1;min-width:0;padding:10px;border:1px solid #9db6ca;border-radius:6px;font:inherit}button{cursor:pointer;border:1px solid #9db6ca;background:#e5eff8;color:#163754;border-radius:6px;padding:7px 11px;font:inherit}button[type=submit]{background:#245879;color:white}section{margin-top:16px;padding:12px;background:white;border:1px solid #cedbe6;border-radius:8px}h2{font-size:15px;margin:0 0 8px}ul{list-style:none;margin:0;padding:0}li{display:flex;align-items:center;gap:10px;border-top:1px solid #e9eff5;padding:8px 0}li span{flex:1;overflow-wrap:anywhere}small{display:block;color:#48647a;margin-top:3px}#status{min-height:18px;color:#9b302b}
+</style>
+<h1>待办事项</h1>
+<form><input aria-label="任务名称" placeholder="添加待安排的任务" maxlength="200" required><button type="submit">添加</button></form>
+<p id="status" role="status"></p><main></main>
+<script>
+const api = '/jarvis/api/tasks';
+const status = document.querySelector('#status');
+const main = document.querySelector('main');
+const form = document.querySelector('form');
+async function request(path = '', options = {}) {
+  const response = await fetch(api + path, {cache: 'no-store', ...options});
+  if (!response.ok) throw new Error('任务更新失败，请检查本地后端连接。');
+  return response.json();
+}
+function write(path, method, value) {
+  return request(path, {method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(value)});
+}
+let revision = 0;
+async function refresh() {
+  const version = ++revision;
+  try {
+    const tasks = await request();
+    if (version !== revision) return;
+    status.textContent = '';
+    main.replaceChildren();
+    for (const [name, filter] of [
+      ['待安排', task => !task.completed && (!task.due || task.announced)],
+      ['已计划', task => !task.completed && task.due && !task.announced],
+      ['已完成', task => task.completed],
+    ]) {
+      const section = document.createElement('section');
+      const title = document.createElement('h2');
+      const items = document.createElement('ul');
+      const group = tasks.filter(filter);
+      title.textContent = name + ' · ' + group.length;
+      if (!group.length) { const empty = document.createElement('li'); empty.textContent = '暂无任务'; items.append(empty); }
+      for (const task of group) {
+        const item = document.createElement('li'), label = document.createElement('span');
+        label.textContent = task.title;
+        if (task.due) {
+          const detail = document.createElement('small');
+          detail.textContent = task.due + (task.daily ? ' · 每天' : '') + (task.announced ? ' · 已提醒，仍待完成' : '');
+          label.append(detail);
+        }
+        const button = document.createElement('button');
+        button.textContent = task.completed ? '重新打开' : '标记完成';
+        button.onclick = async () => {
+          button.disabled = true;
+          try { await write('/' + task.id, 'PATCH', {completed: !task.completed}); await refresh(); }
+          catch (error) { status.textContent = error.message; button.disabled = false; }
+        };
+        item.append(label, button); items.append(item);
+      }
+      section.append(title, items); main.append(section);
+    }
+  } catch (error) { if (version === revision) status.textContent = error.message; }
+}
+form.onsubmit = async event => {
+  event.preventDefault();
+  const input = form.querySelector('input'), button = form.querySelector('button');
+  button.disabled = true;
+  try { await write('', 'POST', {title: input.value}); input.value = ''; await refresh(); }
+  catch (error) { status.textContent = error.message; }
+  finally { button.disabled = false; }
+};
+refresh();
+setInterval(() => { if (!main.contains(document.activeElement)) refresh(); }, 4000);
+</script></html>

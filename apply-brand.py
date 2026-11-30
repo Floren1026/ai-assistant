@@ -10,11 +10,11 @@ UPSTREAM = b"https://github.com/Open-LLM-VTuber/Open-LLM-VTuber-Web"
 PROJECT = b"https://github.com/Floren1026/ai-assistant"
 
 
-def frontend(data):
+def frontend(data, bundle=False):
     for old in (b"Open LLM VTuber", b"Open-LLM-VTuber", b"Open-LLM-Vtuber"):
         for suffix in (b'"', b"</title>", b' Frontend"', ' 前端"'.encode()):
             data = data.replace(old + suffix, NAME + (b'"' if suffix.endswith(b'"') else suffix))
-    return (
+    data = (
         data.replace(UPSTREAM + b'"', PROJECT + b'"')
         .replace(b'https://docs.llmvtuber.com"', PROJECT + b'/blob/main/README.md"')
         .replace(UPSTREAM + b'/blob/main/LICENSE"', PROJECT + b'/blob/main/README.md#%E8%87%B4%E8%B0%A2"')
@@ -22,6 +22,12 @@ def frontend(data):
         .replace('查看许可证'.encode(), '第三方许可与致谢'.encode())
         .replace(b'"View License"', b'"Third-party notices"')
     )
+    if bundle:
+        marker = b"\n;(() => {\n  const button = document.createElement('button');\n  button.id = 'jarvis-task-launcher';"
+        if marker in data:
+            data = data.split(marker, 1)[0]
+        data += b'\n' + (ROOT / "task-launcher.js").read_bytes()
+    return data
 
 
 def brand_asar(path):
@@ -39,7 +45,7 @@ def brand_asar(path):
     for entry in targets:
         offset = int(entry["offset"])
         old = contents[offset:offset + entry["size"]]
-        new = frontend(old)
+        new = frontend(old, bundle=entry is not renderer["index.html"])
         if new == old:
             continue
         entry.update(offset=str(len(contents) + len(changed)), size=len(new))
@@ -72,8 +78,9 @@ def update(path, transform):
 
 if __name__ == "__main__":
     web = ROOT / "vtuber/frontend"
-    for path in [web / "index.html", *web.glob("assets/main-*.js")]:
-        update(path, frontend)
+    update(web / "index.html", frontend)
+    for path in web.glob("assets/main-*.js"):
+        update(path, lambda data: frontend(data, bundle=True))
     for relative in ("run_server.py", "src/open_llm_vtuber/server.py"):
         update(ROOT / "vtuber" / relative, lambda data: data.replace(
             b'Open-LLM-VTuber Server"', NAME + b'"'
