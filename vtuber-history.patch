@@ -1,8 +1,71 @@
 diff --git a/src/open_llm_vtuber/websocket_handler.py b/src/open_llm_vtuber/websocket_handler.py
-index 41368a6..ccb6a89 100644
+index 41368a6..e3e4af7 100644
 --- a/src/open_llm_vtuber/websocket_handler.py
 +++ b/src/open_llm_vtuber/websocket_handler.py
-@@ -410,6 +410,7 @@ class WebSocketHandler:
+@@ -1,3 +1,9 @@
++from datetime import datetime
++from jarvis_reminders import deliver_due, next_due
++from pathlib import Path
++from uuid import uuid4
++from .agent.output_types import DisplayText
++from .utils.stream_audio import prepare_audio_payload
+ from typing import Dict, List, Optional, Callable, TypedDict
+ from fastapi import WebSocket, WebSocketDisconnect
+ import asyncio
+@@ -63,6 +69,7 @@ class WebSocketHandler:
+ 
+     def __init__(self, default_context_cache: ServiceContext):
+         """Initialize the WebSocket handler with default context"""
++        self.reminder_lock = asyncio.Lock()
+         self.client_connections: Dict[str, WebSocket] = {}
+         self.client_contexts: Dict[str, ServiceContext] = {}
+         self.chat_group_manager = ChatGroupManager()
+@@ -211,6 +218,34 @@ class WebSocketHandler:
+             websocket: The WebSocket connection
+             client_uid: Unique identifier for the client
+         """
++        context = self.client_contexts[client_uid]
++
++        def is_busy():
++            return any(task and not task.done() for task in self.current_conversation_tasks.values())
++
++        async def send_reminder(row):
++            text = f"日程提醒：{row[2]}。"
++            path = await context.tts_engine.async_generate_audio(
++                text=text, file_name_no_ext=f"reminder_{uuid4().hex}"
++            )
++            if not path:
++                await asyncio.sleep(15)
++                return False
++            try:
++                display = DisplayText(text, context.character_config.character_name,
++                                      context.character_config.avatar)
++                payload = await asyncio.to_thread(prepare_audio_payload, path, display_text=display)
++                if is_busy() or next_due(datetime.now()) != row:
++                    return False
++                await websocket.send_text(json.dumps({"type": "control", "text": "conversation-chain-start"}))
++                await websocket.send_text(json.dumps(payload))
++                await websocket.send_text(json.dumps({"type": "backend-synth-complete"}))
++                await websocket.send_text(json.dumps({"type": "control", "text": "conversation-chain-end"}))
++                return True
++            finally:
++                Path(path).unlink(missing_ok=True)
++
++        reminder_task = asyncio.create_task(deliver_due(send_reminder, self.reminder_lock, is_busy))
+         try:
+             while True:
+                 try:
+@@ -235,6 +270,9 @@ class WebSocketHandler:
+         except Exception as e:
+             logger.error(f"Fatal error in WebSocket communication: {e}")
+             raise
++        finally:
++            reminder_task.cancel()
++            await asyncio.gather(reminder_task, return_exceptions=True)
+ 
+     async def _route_message(
+         self, websocket: WebSocket, client_uid: str, data: WSMessage
+@@ -410,6 +448,7 @@ class WebSocketHandler:
              return
  
          context = self.client_contexts[client_uid]
@@ -10,7 +73,7 @@ index 41368a6..ccb6a89 100644
          # Update history_uid in service context
          context.history_uid = history_uid
          context.agent_engine.set_memory_from_history(
-@@ -434,6 +435,21 @@ class WebSocketHandler:
+@@ -434,6 +473,21 @@ class WebSocketHandler:
      ) -> None:
          """Handle creation of new chat history"""
          context = self.client_contexts[client_uid]

@@ -1,18 +1,22 @@
 """Persistent local reminders for the Windows JARVIS deployment."""
 from contextlib import closing
-import ctypes
+import asyncio
+import logging
 from datetime import datetime, timedelta
 from pathlib import Path
 import re
 import sqlite3
-import threading
+
 
 DB = Path(__file__).resolve().with_name("reminders.sqlite3")
 RULE = re.compile(
-    r"(每天|今天|今晚|明天|\d{4}-\d{2}-\d{2})?\s*(上午|下午|晚上|早上)?\s*"
+    r"(每天|今天|今晚|明天|后天|\d{4}-\d{2}-\d{2})?\s*(上午|下午|晚上|早上)?\s*"
     r"(十[0０]|[零〇一二两三四五六七八九十\d]{1,3})"
-    r"(?:[:：](\d{2})|点(?:(\d{1,2})分|(半))?)\s*[,，]?\s*提醒我\s*(.+)"
+    r"(?:[:：](\d{2})|点(?:(\d{1,2})分|(半))?)\s*[,，]?\s*(?:提醒我|帮我安排|安排|我需要|我要|我得|要)\s*(.+)"
 )
+TIME_FIRST = r"((?:每天|今天|今晚|明天|后天)?\s*(?:上午|下午|晚上|早上)?\s*[一二两三四五六七八九十零〇\d]+(?:[:：]\d{2}|点(?:半|[一二两三四五六七八九十零〇\d]+分)?))"
+TASK_FIRST = re.compile(r"(?:我需要|我要|我得|帮我安排)?\s*(.+?)[，,]\s*" + TIME_FIRST + r"\s*提醒我")
+RELATIVE = re.compile(r"([一二两三四五六七八九十零〇\d]{1,3})\s*(分钟|小时)后\s*提醒我\s*(.+)")
 
 
 def parse_hour(value):
@@ -37,7 +41,10 @@ def connect():
 
 
 def handle_request(text, now=None):
-    text = text.strip().removeprefix("请").removeprefix("帮我").strip()
+    text = text.strip().rstrip("。！？!?").removeprefix("请").strip()
+    if text.startswith("帮我") and not text.startswith("帮我安排"):
+        text = text.removeprefix("帮我").strip()
+    now = now or datetime.now()
     if text in ("查看提醒", "查看我的提醒"):
         with closing(connect()) as db:
             rows = db.execute("SELECT id,due,title,daily FROM reminders ORDER BY due").fetchall()
@@ -48,6 +55,21 @@ def handle_request(text, now=None):
         with closing(connect()) as db, db:
             changed = db.execute("DELETE FROM reminders WHERE id=?", (int(cancel[1]),)).rowcount
         return "已取消提醒。" if changed else "没有找到这条提醒。"
+    relative = RELATIVE.fullmatch(text)
+    if relative:
+        amount, unit, title = relative.groups()
+        try:
+            minutes = parse_hour(amount) * (60 if unit == "小时" else 1)
+            if not 1 <= minutes <= 525600:
+                raise ValueError
+        except (KeyError, ValueError):
+            return "请输入有效的等待时间。"
+        due = now + timedelta(minutes=minutes)
+        return save_reminder(due, title, False)
+    reversed_request = TASK_FIRST.fullmatch(text)
+    if reversed_request:
+        title, when = reversed_request.groups()
+        text = f"{when}提醒我{title}"
     match = RULE.fullmatch(text)
     if not match:
         if "提醒我" in text and (text.startswith("提醒我") or re.search(r"点|[:：]|每天", text)):
@@ -57,13 +79,15 @@ def handle_request(text, now=None):
     title = title.strip().rstrip("。！？!?")
     if not title:
         return "你想让我提醒你做什么？"
-    now = now or datetime.now()
     try:
         hour = parse_hour(hour)
         if period in ("下午", "晚上") or day == "今晚":
             if hour < 12:
                 hour += 12
-        date = datetime.strptime(day, "%Y-%m-%d").date() if day and day[0].isdigit() else (now + timedelta(days=day == "明天")).date()
+        if day and day[0].isdigit():
+            date = datetime.strptime(day, "%Y-%m-%d").date()
+        else:
+            date = (now + timedelta(days={"明天": 1, "后天": 2}.get(day, 0))).date()
         due = datetime.combine(date, datetime.min.time()).replace(
             hour=hour, minute=int(minute or chinese_minute or (30 if half else 0))
         )
@@ -75,41 +99,48 @@ def handle_request(text, now=None):
         if day and day != "每天":
             return "这个时间已经过去，请给我一个未来时间。"
         due += timedelta(days=1)
-    timestamp = due.isoformat(sep=" ", timespec="minutes")
+    return save_reminder(due, title, day == "每天")
+
+
+def save_reminder(due, title, daily):
+    timestamp = due.isoformat(sep=" ", timespec="seconds" if due.second else "minutes")
     with closing(connect()) as db, db:
         reminder_id = db.execute("INSERT INTO reminders(due,title,daily) VALUES(?,?,?)",
-                                 (timestamp, title.strip(), day == "每天")).lastrowid
-    return f"已设置提醒 {reminder_id}：{timestamp}，{title.strip()}。" + ("之后每天同一时间提醒。" if day == "每天" else "")
+                                 (timestamp, title.strip(), daily)).lastrowid
+    return f"已安排日程并设置语音提醒 {reminder_id}：{timestamp}，{title.strip()}。" + ("之后每天同一时间提醒。" if daily else "")
 
 
-def notify_due(now):
+def next_due(now):
     with closing(connect()) as db:
-        rows = db.execute("SELECT id,due,title,daily FROM reminders WHERE due<=? ORDER BY due",
-                          (now.isoformat(sep=" ", timespec="minutes"),)).fetchall()
-    for reminder_id, due, title, daily in rows:
-        # A blocking dialog lives on the scheduler thread, leaving the server responsive.
-        if not ctypes.windll.user32.MessageBoxW(None, title, "JARVIS 提醒", 0x41040):
+        return db.execute(
+            "SELECT id,due,title,daily FROM reminders WHERE due<=? ORDER BY due,id LIMIT 1",
+            (now.isoformat(sep=" ", timespec="seconds"),),
+        ).fetchone()
+
+
+def mark_delivered(row, now):
+    reminder_id, due, _, daily = row
+    with closing(connect()) as db, db:
+        if daily:
+            following = datetime.combine(now.date(), datetime.fromisoformat(due).time())
+            if following <= now:
+                following += timedelta(days=1)
+            db.execute("UPDATE reminders SET due=? WHERE id=? AND due=?",
+                       (following.isoformat(sep=" ", timespec="minutes"), reminder_id, due))
+        else:
+            db.execute("DELETE FROM reminders WHERE id=? AND due=?", (reminder_id, due))
+
+
+async def deliver_due(send_audio, lock, is_busy):
+    while True:
+        await asyncio.sleep(2)
+        if is_busy():
             continue
-        with closing(connect()) as db, db:
-            if daily:
-                next_due = datetime.combine(datetime.now().date(), datetime.fromisoformat(due).time())
-                if next_due <= datetime.now():
-                    next_due += timedelta(days=1)
-                db.execute("UPDATE reminders SET due=? WHERE id=?",
-                           (next_due.isoformat(sep=" ", timespec="minutes"), reminder_id))
-            else:
-                db.execute("DELETE FROM reminders WHERE id=?", (reminder_id,))
-
-
-def start_scheduler():
-    def run():
-        from time import sleep
-        while True:
-            try:
-                notify_due(datetime.now())
-            except (OSError, sqlite3.Error):
-                import logging
-                logging.exception("JARVIS reminder delivery failed")
-            sleep(2)
-
-    threading.Thread(target=run, daemon=True, name="jarvis-reminders").start()
+        try:
+            async with lock:
+                row = next_due(datetime.now())
+                if row and not is_busy() and await send_audio(row):
+                    mark_delivered(row, datetime.now())
+        except Exception:
+            logging.exception("JARVIS voice reminder delivery failed")
+            await asyncio.sleep(15)
