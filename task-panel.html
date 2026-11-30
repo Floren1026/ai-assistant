@@ -1,9 +1,8 @@
 <!doctype html>
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>JARVIS 待办事项</title>
 <style>
-*{box-sizing:border-box}body{margin:0;padding:24px;color:#1b3650;background:#f3f7fb;font:14px system-ui,sans-serif}h1{font-size:23px;margin:0 0 16px}form{display:flex;gap:8px}input{flex:1;min-width:0;padding:10px;border:1px solid #9db6ca;border-radius:6px;font:inherit}button{cursor:pointer;border:1px solid #9db6ca;background:#e5eff8;color:#163754;border-radius:6px;padding:7px 11px;font:inherit}button[type=submit]{background:#245879;color:white}section{margin-top:16px;padding:12px;background:white;border:1px solid #cedbe6;border-radius:8px}h2{font-size:15px;margin:0 0 8px}ul{list-style:none;margin:0;padding:0}li{display:flex;align-items:center;gap:10px;border-top:1px solid #e9eff5;padding:8px 0}li span{flex:1;overflow-wrap:anywhere}small{display:block;color:#48647a;margin-top:3px}#status{min-height:18px;color:#9b302b}
+*{box-sizing:border-box}body{margin:0;padding:12px 16px;color:#f4f4f5;background:#18181b;font:14px system-ui,sans-serif}h1{font-size:23px;margin:0 0 16px}form{display:flex;gap:8px}input{flex:1;min-width:0;padding:10px;background:#27272a;color:#fafafa;border:1px solid #52525b;border-radius:6px;font:inherit}button{cursor:pointer;border:1px solid #52525b;background:#27272a;color:#f4f4f5;border-radius:6px;padding:7px 11px;font:inherit}button[type=submit]{background:#245879;color:white}section{margin-top:16px;padding:12px;background:#222225;border:1px solid #3f3f46;border-radius:8px}h2{font-size:15px;margin:0 0 8px}ul{list-style:none;margin:0;padding:0}li{display:flex;align-items:center;gap:10px;border-top:1px solid #3f3f46;padding:8px 0}li span{flex:1;overflow-wrap:anywhere}small{display:block;color:#a1a1aa;margin-top:3px}#status{min-height:18px;color:#fda4af}
 </style>
-<h1>待办事项</h1>
 <form><input aria-label="任务名称" placeholder="添加待安排的任务" maxlength="200" required><button type="submit">添加</button></form>
 <p id="status" role="status"></p><main></main>
 <script>
