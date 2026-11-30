@@ -14,7 +14,14 @@ def frontend(data):
     for old in (b"Open LLM VTuber", b"Open-LLM-VTuber", b"Open-LLM-Vtuber"):
         for suffix in (b'"', b"</title>", b' Frontend"', ' 前端"'.encode()):
             data = data.replace(old + suffix, NAME + (b'"' if suffix.endswith(b'"') else suffix))
-    return data.replace(UPSTREAM + b'"', PROJECT + b'"')
+    return (
+        data.replace(UPSTREAM + b'"', PROJECT + b'"')
+        .replace(b'https://docs.llmvtuber.com"', PROJECT + b'/blob/main/README.md"')
+        .replace(UPSTREAM + b'/blob/main/LICENSE"', PROJECT + b'/blob/main/README.md#%E8%87%B4%E8%B0%A2"')
+        .replace(b' Open LLM VTuber Team"', b' Floren1026 (JARVIS)"')
+        .replace('查看许可证'.encode(), '第三方许可与致谢'.encode())
+        .replace(b'"View License"', b'"Third-party notices"')
+    )
 
 
 def brand_asar(path):

@@ -18,3 +18,5 @@
 ## 致谢
 
 感谢 Open-LLM-VTuber 项目及其贡献者。本部署使用其 [v1.2.1 中文包和 Windows 客户端](https://github.com/Open-LLM-VTuber/Open-LLM-VTuber/releases/tag/v1.2.1)。如需准备 Windows 依赖，可查阅[上游基础教程](https://docs.llmvtuber.com/docs/quick-start/)。
+
+上游组件的许可见[前端许可](https://github.com/Open-LLM-VTuber/Open-LLM-VTuber-Web/blob/main/LICENSE)和[后端许可](https://github.com/Open-LLM-VTuber/Open-LLM-VTuber/blob/v1.2.1/LICENSE)。
