@@ -1,0 +1,32 @@
+diff --git a/src/open_llm_vtuber/conversations/single_conversation.py b/src/open_llm_vtuber/conversations/single_conversation.py
+index 493fa9c..d394502 100644
+--- a/src/open_llm_vtuber/conversations/single_conversation.py
++++ b/src/open_llm_vtuber/conversations/single_conversation.py
+@@ -1,5 +1,7 @@
+ from typing import Union, List, Dict, Any, Optional
+ import asyncio
++from jarvis_reminders import handle_request
++from ..agent.output_types import Actions, DisplayText
+ import json
+ from loguru import logger
+ import numpy as np
+@@ -87,7 +89,18 @@ async def process_single_conversation(
+ 
+         try:
+             # agent.chat yields Union[SentenceOutput, Dict[str, Any]]
+-            agent_output_stream = context.agent_engine.chat(batch_input)
++            reminder_reply = handle_request(input_text) if not skip_history and isinstance(input_text, str) else None
++            if reminder_reply is None:
++                agent_output_stream = context.agent_engine.chat(batch_input)
++            else:
++                async def reminder_output():
++                    yield SentenceOutput(
++                        DisplayText(reminder_reply, context.character_config.character_name,
++                                    context.character_config.avatar),
++                        reminder_reply, Actions(),
++                    )
++
++                agent_output_stream = reminder_output()
+ 
+             async for output_item in agent_output_stream:
+                 if (
